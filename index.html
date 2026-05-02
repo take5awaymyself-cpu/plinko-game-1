@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分組彈珠台 - Canva 簡報模式</title>
+    <style>
+        :root {
+            --primary-color: #27ae60;
+            --bg-color: #1a1a1a; 
+            --machine-bg: #2c3e50;
+            --ball-color: #f1c40f;
+            --slot-border: #34495e;
+            --text-color: #ffffff;
+        }
+
+        body {
+            font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+            background: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 5px;
+            margin: 0;
+            overflow-x: hidden;
+            /* 針對嵌入環境優化 */
+            min-height: 100vh;
+            justify-content: center;
+        }
+
+        .controls {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255,255,255,0.98);
+            color: #333;
+            padding: 20px;
+            z-index: 100;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: 0 5px 25px rgba(0,0,0,0.6);
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .controls.active { display: flex; }
+
+        .header h2 { margin: 5px 0; font-size: 24px; color: #f1c40f; text-align: center; }
+
+        .machine-container {
+            position: relative;
+            width: 95vw; /* 響應式寬度，適應 Canva 框架 */
+            max-width: 800px;
+            background: var(--slot-border);
+            padding: 8px;
+            border-radius: 15px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+        }
+
+        #machine {
+            position: relative;
+            width: 100%;
+            height: 380px;
+            background: var(--machine-bg);
+            border-radius: 12px 12px 0 0;
+            overflow: hidden;
+        }
+
+        .pin {
+            position: absolute;
+            width: 6px; height: 6px;
+            background: #95a5a6;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .ball {
+            position: absolute;
+            width: 16px; height: 16px;
+            background: var(--ball-color);
+            border-radius: 50%;
+            box-shadow: 0 0 12px var(--ball-color);
+            z-index: 10;
+            transform: translate(-50%, -50%);
+        }
+
+        #slots {
+            display: flex;
+            width: 100%;
+            background: #fff;
+            border-top: 3px solid var(--slot-border);
+        }
+
+        .slot {
+            flex: 1;
+            min-height: 250px;
+            border-right: 1px solid #eee;
+            display: flex;
+            flex-direction: column;
+            background: #fff;
+        }
+
+        .slot-title {
+            background: #34495e;
+            color: white;
+            padding: 5px 2px;
+            font-size: 11px;
+            font-weight: bold;
+            text-align: center;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .list { padding: 3px; display: flex; flex-direction: column; gap: 3px; }
+
+        .member-name {
+            padding: 4px;
+            background: #e1f5fe;
+            color: #333;
+            font-size: 11px;
+            border-radius: 3px;
+            text-align: center;
+            font-weight: bold;
+            animation: popIn 0.4s ease-out forwards;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .actions { margin: 15px 0; display: flex; gap: 10px; }
+
+        .btn {
+            padding: 10px 25px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 50px;
+            border: none;
+            transition: 0.2s;
+        }
+
+        .btn-start { background: var(--primary-color); color: white; }
+        .btn-config { background: #7f8c8d; color: white; }
+
+        .status-bar { font-size: 16px; color: #2ecc71; height: 24px; margin-bottom: 5px; }
+
+        textarea { width: 100%; height: 70px; margin-bottom: 5px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+    <div class="controls" id="configPanel">
+        <h3>系統設定</h3>
+        <label>關主姓名（8位）：</label>
+        <textarea id="bossList" placeholder="每行一個名子..."></textarea>
+        <label>成員名單：</label>
+        <textarea id="nameList" placeholder="每行一個名子..."></textarea>
+        <button class="btn btn-start" onclick="toggleConfig()">確認並返回簡報</button>
+    </div>
+
+    <div class="header">
+        <h2>🎯 現場分組挑戰賽</h2>
+    </div>
+
+    <div class="status-bar" id="status">準備就緒</div>
+
+    <div class="machine-container">
+        <div id="machine"></div>
+        <div id="slots"></div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-config" onclick="toggleConfig()">⚙️ 設定</button>
+        <button id="startBtn" class="btn btn-start" onclick="initGrouping()">🚀 開始</button>
+    </div>
+
+    <script>
+        const slotCount = 8;
+        let isRunning = false;
+        let slotsData = [];
+
+        function toggleConfig() {
+            const panel = document.getElementById('configPanel');
+            panel.classList.toggle('active');
+            if(!panel.classList.contains('active')) createSlots(0);
+        }
+
+        function createPins() {
+            const machine = document.getElementById('machine');
+            const mWidth = machine.clientWidth;
+            machine.innerHTML = '';
+            const rows = 9;
+            const pinsPerRow = 12;
+            const spacingX = mWidth / pinsPerRow;
+            const spacingY = 38;
+
+            for (let r = 0; r < rows; r++) {
+                const offset = (r % 2 === 0) ? 0 : spacingX / 2;
+                for (let c = 0; c < (r % 2 === 0 ? pinsPerRow + 1 : pinsPerRow); c++) {
+                    const pin = document.createElement('div');
+                    pin.className = 'pin';
+                    pin.style.left = (c * spacingX + offset) + 'px';
+                    pin.style.top = (r * spacingY + 40) + 'px';
+                    machine.appendChild(pin);
+                }
+            }
+        }
+
+        function createSlots(memberCount = 0) {
+            const container = document.getElementById('slots');
+            container.innerHTML = '';
+            const bossInput = document.getElementById('bossList').value.trim();
+            let bossNames = bossInput ? bossInput.split(/[\n,，]+/).map(n => n.trim()).filter(n => n) : [];
+            
+            let capacityPlan = Array(slotCount).fill(0);
+            if (memberCount > 0) {
+                const base = Math.floor(memberCount / slotCount);
+                const remainder = memberCount % slotCount;
+                capacityPlan = capacityPlan.map((_, i) => base + (i < remainder ? 1 : 0));
+                capacityPlan.sort(() => Math.random() - 0.5);
+            }
+
+            slotsData = capacityPlan.map((max, i) => ({
+                id: i, name: bossNames[i] || `第 ${i + 1} 關`, members: [], max: max
+            }));
+
+            slotsData.forEach((s, i) => {
+                const div = document.createElement('div');
+                div.className = 'slot';
+                div.id = `slot-${i}`;
+                div.innerHTML = `<div class="slot-title">${s.name}</div><div class="list"></div>`;
+                container.appendChild(div);
+            });
+        }
+
+        async function initGrouping() {
+            if (isRunning) return;
+            const input = document.getElementById('nameList').value.trim();
+            let finalNames = input ? input.split(/[\n,，]+/).map(n => n.trim()).filter(n => n) : [];
+            if (finalNames.length === 0) { alert("請先設定名單！"); return; }
+
+            const memberCount = finalNames.length;
+            finalNames.sort(() => Math.random() - 0.5);
+            isRunning = true;
+            document.getElementById('startBtn').disabled = true;
+            createSlots(memberCount); 
+            createPins();
+
+            for (let i = 0; i < memberCount; i++) {
+                document.getElementById('status').innerText = `NEXT: ${finalNames[i]} (${i + 1}/${memberCount})`;
+                await dropBall(finalNames[i]);
+                await new Promise(r => setTimeout(r, 80)); 
+            }
+
+            document.getElementById('status').innerText = `🎉 分組完成！`;
+            document.getElementById('startBtn').disabled = false;
+            isRunning = false;
+        }
+
+        function dropBall(name) {
+            return new Promise(resolve => {
+                const machine = document.getElementById('machine');
+                const mWidth = machine.clientWidth;
+                const ball = document.createElement('div');
+                ball.className = 'ball';
+                let x = (mWidth / 2) + (Math.random() - 0.5) * (mWidth * 0.3);
+                let y = -15;
+                ball.style.left = x + 'px';
+                ball.style.top = y + 'px';
+                machine.appendChild(ball);
+
+                let speedY = 0;
+                let speedX = (Math.random() - 0.5) * 3;
+                const gravity = 0.55;
+
+                function animate() {
+                    speedY += gravity;
+                    x += speedX; y += speedY;
+                    if (y > 40 && y < 330 && Math.floor(y) % 38 < 8) {
+                        speedX += (Math.random() - 0.5) * 8;
+                        speedY *= 0.65;
+                    }
+                    if (x < 10) { x = 10; speedX *= -0.6; }
+                    if (x > mWidth - 10) { x = mWidth - 10; speedX *= -0.6; }
+
+                    ball.style.left = x + 'px';
+                    ball.style.top = y + 'px';
+
+                    if (y < 370) {
+                        requestAnimationFrame(animate);
+                    } else {
+                        let slotIndex = Math.floor(x / (mWidth / slotCount));
+                        slotIndex = Math.max(0, Math.min(slotCount - 1, slotIndex));
+                        
+                        if (slotsData[slotIndex].members.length >= slotsData[slotIndex].max) {
+                            const available = slotsData.filter(s => s.members.length < s.max);
+                            if (available.length > 0) slotIndex = available[Math.floor(Math.random() * available.length)].id;
+                        }
+
+                        machine.removeChild(ball);
+                        assignToUI(slotIndex, name);
+                        resolve();
+                    }
+                }
+                animate();
+            });
+        }
+
+        function assignToUI(index, name) {
+            slotsData[index].members.push(name);
+            const listDiv = document.querySelector(`#slot-${index} .list`);
+            const item = document.createElement('div');
+            item.className = 'member-name';
+            item.innerText = name;
+            listDiv.appendChild(item);
+        }
+
+        window.addEventListener('resize', () => { createPins(); createSlots(0); });
+        createPins();
+        createSlots(0);
+    </script>
+</body>
+</html>
